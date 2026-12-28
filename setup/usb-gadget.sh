@@ -2,8 +2,8 @@
 # Configure the Pi as a USB UVC (webcam) gadget via configfs.
 # Run as root at boot (see papercam-gadget.service). Requires dtoverlay=dwc2.
 #
-# Advertises a single MJPEG format: 1280x720 at 15/30 fps. This must match
-# OUTPUT_SIZE in config.py.
+# Advertises a single MJPEG format: 1920x1080 at 15/10/5 fps (default 10).
+# The resolution must match OUTPUT_SIZE in config.py.
 
 set -euo pipefail
 
