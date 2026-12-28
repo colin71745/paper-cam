@@ -6,13 +6,33 @@ computer sees an ordinary UVC webcam — no drivers or software needed there.
 
 ## Pipeline
 
+```mermaid
+flowchart TD
+    subgraph py["webcam.py"]
+        cam["HQ camera<br/>2028x1520, via picamera2"]
+        warp["cv2.warpPerspective<br/>flattens the page"]
+        enc["JPEG encode<br/>1920x1080, quality 90"]
+        cam --> warp --> enc
+    end
+    subgraph kern["kernel and USB"]
+        loop["/dev/video10<br/>v4l2loopback"]
+        uvc["uvc-gadget<br/>handles the UVC protocol"]
+        host["USB OTG port<br/>host sees Paper Camera"]
+        loop --> uvc --> host
+    end
+    H["Homography<br/>calibration.json or tracker.py"]
+    flag["/run/papercam-streaming<br/>set while the host streams<br/>idles the sensor with --on-demand"]
+
+    enc --> loop
+    H --> warp
+    cam -. frames .-> H
+    uvc -- writes --> flag
+    flag -. gates .-> cam
 ```
-HQ camera (2028x1520, via picamera2)
-  └─ webcam.py: cv2.warpPerspective → 1920x1080 → JPEG encode
-       └─ /dev/video10 (v4l2loopback)
-            └─ uvc-gadget (handles the UVC protocol)
-                 └─ USB OTG port → host sees "Paper Camera"
-```
+
+Solid arrows are video; dashed arrows are control. Everything above
+`/dev/video10` is plain Python writing JPEG bytes — the loopback device is
+what lets it stay that way instead of being wired into the kernel.
 
 The per-frame cost is one warp plus one JPEG encode, both scaling with
 *output* pixels. Measured on a Zero 2 W: about 6 fps at 720p, and slower at
@@ -31,6 +51,27 @@ in the service) or a one-shot calibration (`calibrate.py`).
 a second, on a downscaled frame, so it costs almost nothing). You can drop
 a page anywhere on the desk and the view snaps to it — deliberately *snap*,
 not chase:
+
+```mermaid
+flowchart TD
+    det["Detect paper<br/>every 0.7 s, on a quarter-scale frame"]
+    plaus{"Plausible quad?"}
+    hold["Hold the current view"]
+    raw["Revert to the raw view"]
+    same{"Moved since the last snap?"}
+    keep["Leave the view alone"]
+    steady{"Settled for 3 passes?"}
+    adopt["Adopt new homography<br/>sub-pixel corners, aspect recovered"]
+
+    det --> plaus
+    plaus -- no --> hold
+    hold -- "nothing seen for 8 s" --> raw
+    plaus -- yes --> same
+    same -- no --> keep
+    same -- yes --> steady
+    steady -- "not yet" --> keep
+    steady -- yes --> adopt
+```
 
 - The homography only updates after the paper has sat still in a new spot
   for a few detection passes (~2 s). No jitter, no chasing your hand.
